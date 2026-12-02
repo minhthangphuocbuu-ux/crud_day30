@@ -45,6 +45,15 @@ Câu hỏi quyết định là **app đọc dữ liệu đó cùng nhau hay khô
 | `status` | `enum` | có | `pending` \| `paid` \| `cancelled` |
 | `createdAt` | `date` | có | kiểu `Date`, không lưu chuỗi `"09/11/2026"` |
 
+### `products.code` — mã hàng (SKU)
+
+`products` có thêm `code` (1–32 ký tự `A-Za-z0-9_-`) làm mã hàng, tách khỏi `id` số:
+
+- `id` là khoá nội bộ, do `counters` cấp, client không nên đoán.
+- `code` là mã nghiệp vụ (SKU) in lên hoá đơn, **unique index** `uniq_product_code`.
+- Sản phẩm cũ trong `products.txt` không có code nên `setup-db`/`migrate` gán `SP-0001`, `SP-0002`… theo `id` trước khi tạo unique index (index unique coi mọi document thiếu field là `null` và sẽ báo trùng).
+- `POST /products` nhận `code`; bỏ trống thì server sinh theo id mới. Trùng code → `E11000` → **409**.
+
 ### Snapshot giá: vì sao chép `name` và `price` vào đơn
 
 Giá trong `products` là giá **hiện tại**. Hoá đơn phải là giá **lúc khách mua**.
@@ -145,6 +154,7 @@ Server vẫn kiểm tra body trước để trả **400** kèm thông báo dễ 
 | `uniq_order_code` `{ code: 1 }` unique | `orders` | mạng chậm, khách bấm "Đặt hàng" 2 lần → request thứ hai bị `E11000 duplicate key`, server trả **409**, kho chỉ bị trừ một lần |
 | `uniq_customer_email` `{ email: 1 }` unique | `customers` | hai khách không thể cùng email |
 | `uniq_product_id` `{ id: 1 }` unique | `products` | id nghiệp vụ không trùng |
+| `uniq_product_code` `{ code: 1 }` unique | `products` | mã hàng/SKU không trùng, kể cả khi hai người tạo cùng lúc |
 | `idx_orders_status_createdAt` `{ status: 1, createdAt: -1 }` | `orders` | `$match status = paid` + lọc/sắp xếp theo ngày của báo cáo |
 
 Mã đơn là **idempotency key**: client sinh `code` một lần cho một lần bấm, gửi lại đúng code đó khi retry. Unique index biến việc retry thành vô hại thay vì tạo đơn thứ hai.
@@ -181,6 +191,7 @@ Huỷ đơn cũng là nhiều document (đổi `status` + hoàn kho từng món)
 | `$lookup` | ghép document từ collection khác, kết quả **luôn là mảng** | ghép tên/email khách |
 | `$project` | chọn, đổi tên, tính field trả ra | bỏ `_id` kỹ thuật, đổi `_id` thành `customerId` |
 | `$unwind` | tách mảng thành nhiều document | tách `items` để tính top sản phẩm |
+| `$bucket` | chia document vào các nhóm theo biên cho trước | phân loại đơn theo tổng tiền |
 
 ### 8.1 Doanh thu theo khách — `GET /reports/revenue/by-customer`
 
@@ -271,6 +282,74 @@ Ba điểm dễ sai:
 
 `_id: null` nghĩa là gom **tất cả** document thành một nhóm. `$addToSet` khử trùng khách rồi `$size` đếm số khách có phát sinh doanh thu.
 
+### 8.5 Phân loại đơn theo tổng tiền — `GET /reports/orders/buckets`
+
+```js
+[
+  {
+    $bucket: {
+      groupBy: "$total",
+      boundaries: [0, 50000, 100001],
+      default: "100001+",
+      output: {
+        orderCount: { $sum: 1 },
+        revenue: { $sum: "$total" },
+        orders: { $push: { code: "$code", total: "$total" } }
+      }
+    }
+  },
+  {
+    $project: {
+      _id: 0,
+      bucket: {
+        $switch: {
+          branches: [
+            { case: { $eq: ["$_id", 0] }, then: "0 - 49999" },
+            { case: { $eq: ["$_id", 50000] }, then: "50000 - 100000" }
+          ],
+          default: "100001+"
+        }
+      },
+      orderCount: 1,
+      revenue: 1,
+      orders: 1
+    }
+  }
+]
+```
+
+Biên là các mốc: `[0, 50000)` → 0–49.999đ, `[50000, 100001)` → 50.000–100.000đ, đơn từ 100.001đ rơi vào nhóm `default`.
+
+Vì sao cận trên là **100001** chứ không phải 100000: biên trên của `$bucket` là **mở**, nên `[50000, 100000)` sẽ loại đơn đúng 100.000đ sang nhóm cuối. Dùng 100001 thì 100.000 vẫn nằm ở nhóm giữa, đúng yêu cầu.
+
+Các đường dẫn tương đương: `/reports/orders/amount-buckets`, `/reports/orders/by-total`, `/reports/orders`.
+
+### 8.6 Đếm số món của một đơn — `GET /orders/:code`
+
+```js
+[
+  { $match: { code: "ORD-001" } },
+  { $addFields: { itemCount: { $size: "$items" } } }
+]
+```
+
+`$size` đếm phần tử mảng ngay trong DB, response có thêm `itemCount` cạnh `total` và `items`.
+
+### 8.7 Phân trang danh sách đơn — `GET /orders?page=1&limit=2`
+
+```js
+const total = await orders.countDocuments({});
+const items = await orders.find({})
+  .sort({ createdAt: -1, _id: -1 })
+  .skip((page - 1) * limit)
+  .limit(limit)
+  .toArray();
+
+return { total, page, limit, totalPages: Math.ceil(total / limit), items };
+```
+
+`skip/limit` cắt dữ liệu ngay trong DB; `total` lấy bằng `countDocuments` để client biết còn bao nhiêu trang. `limit` chặn 1–100 để không ai kéo cả collection trong một request.
+
 ### Vì sao không `find` hết đơn rồi cộng trong JavaScript?
 
 Làm được, nhưng:
@@ -293,6 +372,9 @@ curl "http://localhost:3000/reports/revenue/by-customer"
 curl "http://localhost:3000/reports/revenue/summary"
 curl "http://localhost:3000/reports/revenue/by-month?from=2026-08-01&to=2026-11-30"
 curl "http://localhost:3000/reports/products/top?limit=5"
+curl "http://localhost:3000/reports/orders/buckets"
+curl "http://localhost:3000/orders?page=1&limit=2"
+curl "http://localhost:3000/orders/DEMO-001"
 ```
 
 Trong Compass: chọn database → collection `orders` → tab **Aggregations**, dán mảng pipeline ở trên để xem từng bước chạy tới đâu (bật/tắt từng stage).

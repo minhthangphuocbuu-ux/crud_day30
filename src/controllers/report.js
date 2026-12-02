@@ -58,4 +58,9 @@ async function topProducts(req, res) {
     return sendJson(res, 200, report);
 }
 
-module.exports = { revenueByCustomer, revenueSummary, revenueByMonth, topProducts };
+async function ordersByAmountBucket(req, res) {
+    const report = await reportRepository.ordersByAmountBucket();
+    return sendJson(res, 200, report);
+}
+
+module.exports = { revenueByCustomer, revenueSummary, revenueByMonth, topProducts, ordersByAmountBucket };

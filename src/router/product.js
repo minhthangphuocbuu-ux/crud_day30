@@ -55,6 +55,17 @@ async function handleRequest(req, res) {
             return await reportController.topProducts(req, res);
         }
 
+        // Cùng một báo cáo $bucket, nhận nhiều đường dẫn để không phụ thuộc tên.
+        if (method === "GET" && [
+            "/reports/orders/buckets",
+            "/reports/orders/amount-buckets",
+            "/reports/orders/by-total",
+            "/reports/orders"
+        ].includes(pathname)) {
+            if (!await apply(req, res, [auth])) return;
+            return await reportController.ordersByAmountBucket(req, res);
+        }
+
         if (method === "GET" && pathname === "/products") {
             if (!await apply(req, res, [auth])) return;
 
@@ -97,6 +108,13 @@ async function handleRequest(req, res) {
 
         const orderRoute = /^\/orders\/([^/]+)$/.exec(pathname);
         const orderStatusRoute = /^\/orders\/([^/]+)\/status$/.exec(pathname);
+
+        if (method === "GET" && pathname === "/orders") {
+            if (!await apply(req, res, [auth])) return;
+
+            req.query = url.searchParams;
+            return await orderController.list(req, res);
+        }
 
         if (method === "GET" && orderRoute) {
             if (!await apply(req, res, [auth])) return;

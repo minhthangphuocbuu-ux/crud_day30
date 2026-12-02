@@ -112,4 +112,53 @@ async function topProducts(limit) {
     ]).toArray();
 }
 
-module.exports = { revenueByCustomer, revenueSummary, revenueByMonth, topProducts };
+// Phân loại đơn theo tổng tiền bằng $bucket.
+// boundaries [0, 50000, 100001) → 0–49.999đ | 50.000–100.000đ | từ 100.001đ.
+// Đơn đúng 100.000đ rơi vào nhóm giữa vì cận trên 100001 là mở.
+async function ordersByAmountBucket() {
+    const orders = await dataSource.collection("orders");
+    return orders.aggregate([
+        {
+            $bucket: {
+                groupBy: "$total",
+                boundaries: [0, 50000, 100001],
+                default: "100001+",
+                output: {
+                    orderCount: { $sum: 1 },
+                    revenue: { $sum: "$total" },
+                    orders: { $push: { code: "$code", total: "$total" } }
+                }
+            }
+        },
+        {
+            $project: {
+                _id: 0,
+                bucketOrder: {
+                    $switch: {
+                        branches: [
+                            { case: { $eq: ["$_id", 0] }, then: 0 },
+                            { case: { $eq: ["$_id", 50000] }, then: 1 }
+                        ],
+                        default: 2
+                    }
+                },
+                bucket: {
+                    $switch: {
+                        branches: [
+                            { case: { $eq: ["$_id", 0] }, then: "0 - 49999" },
+                            { case: { $eq: ["$_id", 50000] }, then: "50000 - 100000" }
+                        ],
+                        default: "100001+"
+                    }
+                },
+                orderCount: 1,
+                revenue: 1,
+                orders: 1
+            }
+        },
+        { $sort: { bucketOrder: 1 } },
+        { $project: { bucketOrder: 0 } }
+    ]).toArray();
+}
+
+module.exports = { revenueByCustomer, revenueSummary, revenueByMonth, topProducts, ordersByAmountBucket };

@@ -3,11 +3,12 @@ const integer = { bsonType: ["int", "long"] };
 const schemas = {
     products: {
         bsonType: "object",
-        required: ["id", "name", "price", "category", "stock", "cost", "deleted"],
+        required: ["id", "code", "name", "price", "category", "stock", "cost", "deleted"],
         additionalProperties: false,
         properties: {
             _id: { bsonType: "objectId" },
             id: { bsonType: "int", minimum: 1 },
+            code: { bsonType: "string", minLength: 1, maxLength: 32, pattern: "^[A-Za-z0-9_-]+$" },
             name: { bsonType: "string", minLength: 1 },
             price: { ...integer, minimum: 0 },
             category: { bsonType: "string", minLength: 1 },

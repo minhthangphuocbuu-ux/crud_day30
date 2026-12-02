@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const dataSource = require("../data-sources/mongo-data-source");
+const { codeForId, assignMissingProductCodes } = require("../data-sources/product-code");
 
 const projectRoot = path.resolve(__dirname, "..", "..");
 const sourceCandidates = [
@@ -31,6 +32,7 @@ function readProducts() {
 
         return {
             id: product.id,
+            code: typeof product.code === "string" && product.code.trim() ? product.code.trim() : codeForId(product.id),
             name: product.name,
             category: product.category,
             price: product.price,
@@ -57,6 +59,9 @@ async function migrate() {
                 upsert: true
             }
         })), { ordered: true });
+
+    const assignedCodes = await assignMissingProductCodes(db);
+    if (assignedCodes > 0) console.log(`Product codes assigned: ${assignedCodes}`);
 
     const highestProduct = await products.find({}, { projection: { _id: 0, id: 1 } })
         .sort({ id: -1 })

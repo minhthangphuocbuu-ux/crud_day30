@@ -119,13 +119,18 @@ function validateNumber(value, field, { integer = false } = {}) {
 function validateCreateBody(body) {
     if (!validateObjectBody(body)) return invalid("Body must be a JSON object");
 
-    const allowed = new Set(["name", "category", "price", "stock", "cost"]);
+    const allowed = new Set(["code", "name", "category", "price", "stock", "cost"]);
     const unexpected = Object.keys(body).find(field => !allowed.has(field));
     if (unexpected) return invalid(`Field ${unexpected} is not allowed`);
 
     for (const field of ["name", "category"]) {
         const error = validateText(body[field], field);
         if (error) return invalid(error);
+    }
+    if (body.code !== undefined) {
+        if (typeof body.code !== "string" || !/^[A-Za-z0-9_-]{1,32}$/.test(body.code.trim())) {
+            return invalid("code must contain 1-32 letters, numbers, underscores, or hyphens");
+        }
     }
     const priceError = validateNumber(body.price, "price", { integer: true });
     if (priceError) return invalid(priceError);
@@ -140,6 +145,7 @@ function validateCreateBody(body) {
 
     return {
         value: {
+            code: body.code === undefined ? undefined : body.code.trim(),
             name: body.name.trim(),
             category: body.category.trim(),
             price: body.price,
@@ -249,8 +255,13 @@ async function create(req, res) {
     const validated = validateCreateBody(req.body);
     if (validated.error) return sendJson(res, 400, { message: validated.error });
 
-    const product = await productRepository.create(validated.value);
-    return sendJson(res, 201, product);
+    try {
+        const product = await productRepository.create(validated.value);
+        return sendJson(res, 201, product);
+    } catch (error) {
+        if (error.code === 11000) return sendJson(res, 409, { message: "Product code already exists" });
+        throw error;
+    }
 }
 
 async function update(req, res) {

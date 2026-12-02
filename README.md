@@ -26,19 +26,21 @@ Cách chia collection, nhúng hay tách, snapshot giá, `$jsonSchema`, index và
 
 - GET /products?limit=5: trả về mảng sản phẩm; limit phải là số nguyên dương.
 - GET /products/:id: sản phẩm không tồn tại hoặc id sai định dạng trả 404.
-- POST /products: nhận name, price, category; stock và cost tùy chọn, mặc định 0. cost không được trả về client.
+- POST /products: nhận name, price, category; code (mã/SKU) và stock, cost tùy chọn. Không gửi code thì server sinh SP-0001, SP-0002… theo id. code là unique index. stock và cost mặc định 0. cost không được trả về client.
 - PUT /products/:id: cập nhật name, price, category mà không ghi đè stock hoặc cost.
 - PATCH /products/:id: cập nhật các field được phép.
 - PATCH /products/:id/stock: body gồm change là số nguyên khác 0; giảm tồn kho dùng phép cập nhật nguyên tử.
 - DELETE /products/:id: xoá mềm, phản hồi 204.
 - POST /customers: tạo khách hàng với name và email.
 - POST /orders: nhận code, customerId và items [{ productId, quantity }]. Server lấy giá hiện tại từ DB và ghi snapshot vào đơn.
-- GET /orders/:code: xem đơn.
+- GET /orders?page=1&limit=2: danh sách đơn có phân trang, trả { total, page, limit, totalPages, items }.
+- GET /orders/:code: xem đơn, kèm itemCount (số món) do aggregate tính trong DB.
 - PATCH /orders/:code/status: chuyển đơn pending sang paid hoặc cancelled.
 - GET /reports/revenue/by-customer: doanh thu đã thanh toán theo từng khách ($match, $group, $sort, $lookup, $unwind, $project).
 - GET /reports/revenue/summary: tổng doanh thu, số đơn paid, giá trị đơn trung bình, số khách có doanh thu.
 - GET /reports/revenue/by-month?from=YYYY-MM-DD&to=YYYY-MM-DD: doanh thu theo tháng, lọc theo khoảng ngày tuỳ chọn.
 - GET /reports/products/top?limit=5: sản phẩm bán chạy theo doanh thu ($unwind mảng items rồi $group).
+- GET /reports/orders/buckets: phân loại đơn theo tổng tiền bằng $bucket. Boundaries [0, 50000, 100001): 0–49.999đ, 50.000–100.000đ, từ 100.001đ. Các đường dẫn tương đương: /reports/orders/amount-buckets, /reports/orders/by-total, /reports/orders.
 
 Ví dụ tạo đơn:
 

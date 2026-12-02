@@ -76,7 +76,31 @@ async function create({ code, customerId, items }) {
 
 async function findByCode(code) {
     const orders = await dataSource.collection("orders");
-    return orders.findOne({ code });
+    // Aggregate để DB tự đếm số món, client không phải tự tính items.length.
+    const [order] = await orders.aggregate([
+        { $match: { code } },
+        { $addFields: { itemCount: { $size: "$items" } } }
+    ]).toArray();
+    return order || null;
+}
+
+async function list({ page, limit }) {
+    const orders = await dataSource.collection("orders");
+    const total = await orders.countDocuments({});
+    const items = await orders
+        .find({})
+        .sort({ createdAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .toArray();
+
+    return {
+        total,
+        page,
+        limit,
+        totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+        items
+    };
 }
 
 async function changeStatus(code, status) {
@@ -119,4 +143,4 @@ function toObjectId(value) {
         : null;
 }
 
-module.exports = { create, findByCode, changeStatus, toObjectId };
+module.exports = { create, findByCode, list, changeStatus, toObjectId };

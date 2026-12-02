@@ -1,6 +1,7 @@
 const { MongoClient } = require("mongodb");
 const { MONGODB_URI, MONGODB_SETUP_URI, MONGODB_DB } = require("./config");
 const schemas = require("./schemas");
+const { assignMissingProductCodes } = require("./product-code");
 
 async function configureCollection(db, name, schema) {
     const collectionInfo = await db.listCollections({ name }).next();
@@ -34,9 +35,18 @@ async function setupDatabase() {
             await configureCollection(db, name, schema);
         }
 
+        // Sản phẩm cũ chưa có code: gán trước khi tạo unique index, nếu không
+        // index sẽ coi các document thiếu code là trùng null.
+        const assignedCodes = await assignMissingProductCodes(db);
+        if (assignedCodes > 0) console.log(`Product codes assigned: ${assignedCodes}`);
+
         await db.collection("products").createIndex(
             { id: 1 },
             { unique: true, name: "uniq_product_id" }
+        );
+        await db.collection("products").createIndex(
+            { code: 1 },
+            { unique: true, name: "uniq_product_code" }
         );
         await db.collection("customers").createIndex(
             { email: 1 },

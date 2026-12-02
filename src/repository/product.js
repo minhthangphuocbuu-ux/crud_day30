@@ -1,4 +1,5 @@
 const dataSource = require("../data-sources/mongo-data-source");
+const { codeForId } = require("../data-sources/product-code");
 
 const COLLECTION_NAME = "products";
 const PUBLIC_PROJECTION = { _id: 0, cost: 0 };
@@ -57,9 +58,13 @@ function toPublicProduct(product) {
 
 async function create(product) {
     const products = await dataSource.collection(COLLECTION_NAME);
+    const id = await nextProductId(products);
     const newProduct = {
-        id: await nextProductId(products),
-        ...product,
+        id,
+        code: product.code || codeForId(id),
+        name: product.name,
+        category: product.category,
+        price: product.price,
         stock: product.stock ?? 0,
         cost: product.cost ?? 0,
         deleted: false

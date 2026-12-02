@@ -64,6 +64,24 @@ async function create(req, res) {
     }
 }
 
+async function list(req, res) {
+    const rawPage = req.query.get("page");
+    const rawLimit = req.query.get("limit");
+
+    const page = rawPage === null ? 1 : Number(rawPage);
+    if (rawPage !== null && (!/^\d+$/.test(rawPage) || !Number.isSafeInteger(page) || page < 1)) {
+        return sendJson(res, 400, { message: "page must be a positive integer" });
+    }
+
+    const limit = rawLimit === null ? 10 : Number(rawLimit);
+    if (rawLimit !== null && (!/^\d+$/.test(rawLimit) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100)) {
+        return sendJson(res, 400, { message: "limit must be an integer between 1 and 100" });
+    }
+
+    const result = await orderRepository.list({ page, limit });
+    return sendJson(res, 200, result);
+}
+
 async function getByCode(req, res) {
     const code = req.params.code;
     if (!code || code.length > 64) return sendJson(res, 400, { message: "Invalid order code" });
@@ -92,4 +110,4 @@ async function changeStatus(req, res) {
     }
 }
 
-module.exports = { create, getByCode, changeStatus };
+module.exports = { create, list, getByCode, changeStatus };
