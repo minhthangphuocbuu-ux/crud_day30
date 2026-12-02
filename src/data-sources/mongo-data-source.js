@@ -1,5 +1,12 @@
 const { MongoClient } = require("mongodb");
 const { MONGODB_URI, MONGODB_DB } = require("./config");
+const AppError = require("../utils/AppError");
+
+// MongoDB standalone (bản cài mặc định của MongoDB Community/Desktop) không
+// chạy được transaction. Trả 503 kèm hướng dẫn thay vì lỗi 500 khó hiểu.
+function isTransactionUnsupported(error) {
+    return error.code === 20 && /replica set|mongos|Transaction numbers/i.test(error.message);
+}
 
 let client;
 let database;
@@ -46,6 +53,14 @@ async function withTransaction(callback) {
     const session = client.startSession();
     try {
         return await session.withTransaction(() => callback(database, session));
+    } catch (error) {
+        if (isTransactionUnsupported(error)) {
+            throw new AppError(
+                503,
+                "Order transactions require MongoDB running as a replica set. See docs/local-mongodb-replicaset.md"
+            );
+        }
+        throw error;
     } finally {
         await session.endSession();
     }

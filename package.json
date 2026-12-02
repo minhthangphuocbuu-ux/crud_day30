@@ -2,7 +2,8 @@
   "scripts": {
     "start": "node server.js",
     "setup-db": "node src/data-sources/setup-database.js",
-    "migrate": "node src/scripts/migrate.js"
+    "migrate": "node src/scripts/migrate.js",
+    "seed-demo": "node src/scripts/seed-demo.js"
   },
   "dependencies": {
     "mongodb": "^7.9.0"

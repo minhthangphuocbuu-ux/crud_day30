@@ -13,9 +13,14 @@ Node.js HTTP API dùng MongoDB Node.js driver thuần, không dùng ORM.
    - MONGODB_SETUP_URI: URI tùy chọn dùng một lần cho tài khoản có quyền dbAdmin để cài schema/index.
 4. Cài schema và index: npm run setup-db
 5. Chuyển dữ liệu cũ vào MongoDB (idempotent): npm run migrate
-6. Chạy server: npm start
+6. (Tuỳ chọn) Thêm khách + 8 đơn mẫu, nâng tồn kho tối thiểu 10 để xem báo cáo và thử đặt hàng: npm run seed-demo
+7. Chạy server: npm start
 
 Không commit .env. Với Atlas, dùng tài khoản readWrite cho MONGODB_URI; chỉ dùng tài khoản dbAdmin trong MONGODB_SETUP_URI khi chạy setup-db.
+
+## Thiết kế MongoDB
+
+Cách chia collection, nhúng hay tách, snapshot giá, `$jsonSchema`, index và từng pipeline aggregate được giải thích trong [docs/mongodb-design.md](docs/mongodb-design.md).
 
 ## Dữ liệu và API
 
@@ -30,7 +35,10 @@ Không commit .env. Với Atlas, dùng tài khoản readWrite cho MONGODB_URI; c
 - POST /orders: nhận code, customerId và items [{ productId, quantity }]. Server lấy giá hiện tại từ DB và ghi snapshot vào đơn.
 - GET /orders/:code: xem đơn.
 - PATCH /orders/:code/status: chuyển đơn pending sang paid hoặc cancelled.
-- GET /reports/revenue/by-customer: doanh thu đã thanh toán, tổng hợp trong MongoDB.
+- GET /reports/revenue/by-customer: doanh thu đã thanh toán theo từng khách ($match, $group, $sort, $lookup, $unwind, $project).
+- GET /reports/revenue/summary: tổng doanh thu, số đơn paid, giá trị đơn trung bình, số khách có doanh thu.
+- GET /reports/revenue/by-month?from=YYYY-MM-DD&to=YYYY-MM-DD: doanh thu theo tháng, lọc theo khoảng ngày tuỳ chọn.
+- GET /reports/products/top?limit=5: sản phẩm bán chạy theo doanh thu ($unwind mảng items rồi $group).
 
 Ví dụ tạo đơn:
 
@@ -50,4 +58,4 @@ Dùng _id trong phản hồi khách hàng cho customerId:
 
 Script migrate đọc database.json ở thư mục gốc nếu có, nếu không đọc src/data-sources/products.txt. Nó dùng upsert theo id nên chạy lại không tạo bản ghi trùng. File nguồn được giữ nguyên; chỉ xóa sau khi đã xác nhận dữ liệu trong MongoDB.
 
-Transactions của tạo đơn/hủy đơn cần MongoDB replica set; Atlas đáp ứng yêu cầu này. MongoDB local dạng standalone không chạy được các route tạo/hủy đơn dùng transaction.
+Transactions của tạo đơn/hủy đơn cần MongoDB replica set; Atlas đáp ứng yêu cầu này. MongoDB local dạng standalone (mặc định của bộ cài Community/Desktop) trả 503 cho các route tạo/hủy đơn; cách bật replica set một thành viên: [docs/local-mongodb-replicaset.md](docs/local-mongodb-replicaset.md).

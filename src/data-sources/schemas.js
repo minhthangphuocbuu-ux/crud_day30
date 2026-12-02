@@ -1,5 +1,4 @@
 const integer = { bsonType: ["int", "long"] };
-const numeric = { bsonType: "number" };
 
 const schemas = {
     products: {
@@ -50,7 +49,7 @@ const schemas = {
                     }
                 }
             },
-            total: { ...numeric, minimum: 0 },
+            total: { ...integer, minimum: 0 },
             status: { bsonType: "string", enum: ["pending", "paid", "cancelled"] },
             createdAt: { bsonType: "date" }
         }

@@ -36,6 +36,25 @@ async function handleRequest(req, res) {
             return await reportController.revenueByCustomer(req, res);
         }
 
+        if (method === "GET" && pathname === "/reports/revenue/summary") {
+            if (!await apply(req, res, [auth])) return;
+            return await reportController.revenueSummary(req, res);
+        }
+
+        if (method === "GET" && pathname === "/reports/revenue/by-month") {
+            if (!await apply(req, res, [auth])) return;
+
+            req.query = url.searchParams;
+            return await reportController.revenueByMonth(req, res);
+        }
+
+        if (method === "GET" && pathname === "/reports/products/top") {
+            if (!await apply(req, res, [auth])) return;
+
+            req.query = url.searchParams;
+            return await reportController.topProducts(req, res);
+        }
+
         if (method === "GET" && pathname === "/products") {
             if (!await apply(req, res, [auth])) return;
 

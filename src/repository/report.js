@@ -1,9 +1,13 @@
 const dataSource = require("../data-sources/mongo-data-source");
 
+// Mọi báo cáo chỉ tính đơn đã trả tiền: đơn pending chưa có doanh thu,
+// đơn cancelled đã hoàn kho nên không được cộng vào doanh thu.
+const PAID = { $match: { status: "paid" } };
+
 async function revenueByCustomer() {
     const orders = await dataSource.collection("orders");
     return orders.aggregate([
-        { $match: { status: "paid" } },
+        PAID,
         {
             $group: {
                 _id: "$customerId",
@@ -20,6 +24,7 @@ async function revenueByCustomer() {
                 as: "customer"
             }
         },
+        // $lookup luôn trả mảng: khách đã bị xoá thì mảng rỗng và $unwind loại đơn đó.
         { $unwind: "$customer" },
         {
             $project: {
@@ -34,4 +39,77 @@ async function revenueByCustomer() {
     ]).toArray();
 }
 
-module.exports = { revenueByCustomer };
+async function revenueSummary() {
+    const orders = await dataSource.collection("orders");
+    const [summary] = await orders.aggregate([
+        PAID,
+        {
+            $group: {
+                _id: null,
+                totalRevenue: { $sum: "$total" },
+                paidOrders: { $sum: 1 },
+                averageOrderValue: { $avg: "$total" },
+                customers: { $addToSet: "$customerId" }
+            }
+        },
+        {
+            $project: {
+                _id: 0,
+                totalRevenue: 1,
+                paidOrders: 1,
+                averageOrderValue: { $round: ["$averageOrderValue", 0] },
+                customerCount: { $size: "$customers" }
+            }
+        }
+    ]).toArray();
+
+    return summary || { totalRevenue: 0, paidOrders: 0, averageOrderValue: 0, customerCount: 0 };
+}
+
+async function revenueByMonth({ from, to } = {}) {
+    const orders = await dataSource.collection("orders");
+    const match = { status: "paid" };
+    if (from || to) {
+        match.createdAt = {};
+        if (from) match.createdAt.$gte = from;
+        if (to) match.createdAt.$lt = to;
+    }
+
+    return orders.aggregate([
+        { $match: match },
+        {
+            $group: {
+                // Gom theo tháng của createdAt (kiểu Date) chứ không phải chuỗi.
+                _id: { $dateToString: { format: "%Y-%m", date: "$createdAt", timezone: "Asia/Ho_Chi_Minh" } },
+                totalRevenue: { $sum: "$total" },
+                orderCount: { $sum: 1 }
+            }
+        },
+        { $sort: { _id: 1 } },
+        { $project: { _id: 0, month: "$_id", totalRevenue: 1, orderCount: 1 } }
+    ]).toArray();
+}
+
+async function topProducts(limit) {
+    const orders = await dataSource.collection("orders");
+    return orders.aggregate([
+        PAID,
+        // Mỗi đơn có mảng items: $unwind tách thành một document cho mỗi món.
+        { $unwind: "$items" },
+        {
+            $group: {
+                _id: "$items.productId",
+                // Tên và giá lấy từ snapshot trong đơn, nên sản phẩm đổi tên
+                // hay xoá mềm vẫn báo cáo đúng doanh thu lịch sử.
+                name: { $last: "$items.name" },
+                quantity: { $sum: "$items.quantity" },
+                revenue: { $sum: { $multiply: ["$items.price", "$items.quantity"] } }
+            }
+        },
+        { $sort: { revenue: -1, _id: 1 } },
+        { $limit: limit },
+        { $project: { _id: 0, productId: "$_id", name: 1, quantity: 1, revenue: 1 } }
+    ]).toArray();
+}
+
+module.exports = { revenueByCustomer, revenueSummary, revenueByMonth, topProducts };
